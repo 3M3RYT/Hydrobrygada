@@ -46,16 +46,20 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        createNotificationChannel(this)
+        try {
+            createNotificationChannel(this)
+        } catch (_: Exception) {}
+
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF0288D1))) {
-                HydroBrygadaApp()
+                Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
+                    HydroBrygadaApp()
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HydroBrygadaApp() {
     val context = LocalContext.current
@@ -65,26 +69,11 @@ fun HydroBrygadaApp() {
     var dailyGoal by remember { mutableIntStateOf(prefs.getInt("daily_goal", 2500)) }
     var currentWater by remember { mutableIntStateOf(prefs.getInt("current_water", 0)) }
     var scheduleString by remember { mutableStateOf(prefs.getString("schedule", "1,1,2,2,3,3,W,W") ?: "1,1,2,2,3,3,W,W") }
-    var shift1Start by remember { mutableIntStateOf(prefs.getInt("s1_start", 6)) }
-    var shift2Start by remember { mutableIntStateOf(prefs.getInt("s2_start", 14)) }
-    var shift3Start by remember { mutableIntStateOf(prefs.getInt("s3_start", 22)) }
-
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
-    LaunchedEffect(Unit) {
-        val perms = mutableListOf(Manifest.permission.CAMERA)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        permLauncher.launch(perms.toTypedArray())
-    }
 
     if (!isOnboarded) {
         OnboardingScreen { goal, sched, s1, s2, s3 ->
             dailyGoal = goal
             scheduleString = sched
-            shift1Start = s1
-            shift2Start = s2
-            shift3Start = s3
             prefs.edit()
                 .putBoolean("onboarded", true)
                 .putInt("daily_goal", goal)
@@ -94,7 +83,9 @@ fun HydroBrygadaApp() {
                 .putInt("s3_start", s3)
                 .putString("start_date", LocalDate.now().toString())
                 .apply()
-            scheduleNotifications(context)
+            try {
+                scheduleNotifications(context)
+            } catch (_: Exception) {}
             isOnboarded = true
         }
     } else {
@@ -110,10 +101,6 @@ fun HydroBrygadaApp() {
                 currentWater = 0
                 prefs.edit().putInt("current_water", 0).apply()
             },
-            onUpdateSchedule = { newSched ->
-                scheduleString = newSched
-                prefs.edit().putString("schedule", newSched).apply()
-            },
             onReconfigure = { isOnboarded = false }
         )
     }
@@ -125,7 +112,7 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
     var weight by remember { mutableStateOf("80") }
     var age by remember { mutableStateOf("30") }
     var isMale by remember { mutableStateOf(true) }
-    var workIntensity by remember { mutableIntStateOf(1) } // 0: lekka, 1: umiarkowana, 2: ciężka/fizyczna
+    var workIntensity by remember { mutableIntStateOf(1) }
     var hotEnvironment by remember { mutableStateOf(false) }
     var caffeineCups by remember { mutableStateOf("2") }
 
@@ -136,21 +123,31 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
         if (bitmap != null) {
-            val image = InputImage.fromBitmap(bitmap, 0)
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            recognizer.process(image)
-                .addOnSuccessListener { visionText ->
-                    val detected = parseScheduleFromOcr(visionText.text)
-                    if (detected.isNotEmpty()) {
-                        scheduleList = detected
-                        Toast.makeText(context, "Odczytano ${detected.size} dni z grafiku!", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(context, "Nie wykryto symboli zmian (1, 2, 3, W). Ustaw ręcznie poniżej.", Toast.LENGTH_LONG).show()
+            try {
+                val image = InputImage.fromBitmap(bitmap, 0)
+                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                recognizer.process(image)
+                    .addOnSuccessListener { visionText ->
+                        val detected = parseScheduleFromOcr(visionText.text)
+                        if (detected.isNotEmpty()) {
+                            scheduleList = detected
+                            Toast.makeText(context, "Odczytano ${detected.size} dni z grafiku!", Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(context, "Nie wykryto symboli zmian (1, 2, 3, W). Ustaw ręcznie poniżej.", Toast.LENGTH_LONG).show()
+                        }
                     }
-                }
-                .addOnFailureListener {
-                    Toast.makeText(context, "Błąd skanowania zdjęcia.", Toast.LENGTH_SHORT).show()
-                }
+                    .addOnFailureListener {
+                        Toast.makeText(context, "Błąd skanowania zdjęcia.", Toast.LENGTH_SHORT).show()
+                    }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Błąd aparatu: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { perms ->
+        if (perms[Manifest.permission.CAMERA] == true) {
+            cameraLauncher.launch(null)
         }
     }
 
@@ -216,7 +213,13 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
         item {
             Text("Twój Grafik (zeskanuj aparatem lub kliknij dzień, aby zmienić):", fontWeight = FontWeight.SemiBold)
             Button(
-                onClick = { cameraLauncher.launch(null) },
+                onClick = {
+                    val toRequest = mutableListOf(Manifest.permission.CAMERA)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        toRequest.add(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    permLauncher.launch(toRequest.toTypedArray())
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.CameraAlt, contentDescription = null)
@@ -306,16 +309,17 @@ currentWater: Int,
 scheduleString: String,
 onAddWater: (Int) -> Unit,
 onResetWater: () -> Unit,
-onUpdateSchedule: (String) -> Unit,
 onReconfigure: () -> Unit
 ) {
 val context = LocalContext.current
 val prefs = remember { context.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE) }
 val startDateStr = prefs.getString("start_date", LocalDate.now().toString()) ?: LocalDate.now().toString()
-val daysPassed = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(startDateStr), LocalDate.now()).toInt().coerceAtLeast(0)
-val cycle = scheduleString.split(",")
+val daysPassed = try {
+java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(startDateStr), LocalDate.now()).toInt().coerceAtLeast(0)
+} catch (_: Exception) { 0 }
+val cycle = scheduleString.split(",").ifEmpty { listOf("W") }
 val todayShift = cycle[daysPassed % cycle.size]
-val progress = (currentWater.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f)
+val progress = (currentWater.toFloat() / dailyGoal.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
 Column(
 modifier = Modifier.fillMaxSize().padding(20.dp),
 horizontalAlignment = Alignment.CenterHorizontally,
@@ -378,9 +382,9 @@ Text("Resetuj dobę")
 }
 }
 }
-fun parseScheduleFromOcr(rawText: String): List {
-val tokens = rawText.uppercase().split(Regex("[\s,;|/\-]+"))
-val result = mutableListOf()
+fun parseScheduleFromOcr(rawText: String): List<String> {
+val tokens = rawText.uppercase().split(Regex("[\\s,;|/\\-]+"))
+val result = mutableListOf<String>()
 for (token in tokens) {
 when (token.trim()) {
 "1", "I", "R", "RANO" -> result.add("1")
@@ -402,7 +406,7 @@ else -> "Dzień wolny: utrzymuj regularne nawodnienie co 2 godziny."
 }
 }
 fun scheduleNotifications(context: Context) {
-val request = PeriodicWorkRequestBuilder(90, TimeUnit.MINUTES).build()
+val request = PeriodicWorkRequestBuilder<WaterReminderWorker>(90, TimeUnit.MINUTES).build()
 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
 "hydro_reminder",
 ExistingPeriodicWorkPolicy.UPDATE,
@@ -417,7 +421,6 @@ val startDate = LocalDate.parse(prefs.getString("start_date", LocalDate.now().to
 val days = java.time.temporal.ChronoUnit.DAYS.between(startDate, LocalDate.now()).toInt().coerceAtLeast(0)
 val todayShift = schedule[days % schedule.size]
 val hour = LocalTime.now().hour
-// Nie wysyłaj powiadomień, gdy użytkownik śpi (np. po nocce między 7:00 a 14:00)
 val isSleeping = when (todayShift) {
 "3" -> hour in 7..14
 "1" -> hour in 22..23 || hour in 0..4
@@ -444,7 +447,7 @@ if (intent.action == "ADD_250") {
 val prefs = context.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE)
 val current = prefs.getInt("current_water", 0)
 prefs.edit().putInt("current_water", current + 250).apply()
-val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 manager.cancel(101)
 Toast.makeText(context, "Dodano +250 ml wody!", Toast.LENGTH_SHORT).show()
 }
@@ -452,6 +455,6 @@ Toast.makeText(context, "Dodano +250 ml wody!", Toast.LENGTH_SHORT).show()
 }
 fun createNotificationChannel(context: Context) {
 val channel = NotificationChannel("hydro_channel", "Przypomnienia o wodzie", NotificationManager.IMPORTANCE_DEFAULT)
-val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 manager.createNotificationChannel(channel)
 }
