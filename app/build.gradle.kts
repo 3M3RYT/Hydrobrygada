@@ -35,4 +35,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.work:work-runtime-ktx:2.9.0")
+    // Rozpoznawanie tekstu ze zdjęcia (OCR offline)
+    implementation("com.google.mlkit:text-recognition:16.0.0")
 }
