@@ -447,7 +447,8 @@ if (intent.action == "ADD_250") {
 val prefs = context.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE)
 val current = prefs.getInt("current_water", 0)
 prefs.edit().putInt("current_water", current + 250).apply()
-val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
 manager.cancel(101)
 Toast.makeText(context, "Dodano +250 ml wody!", Toast.LENGTH_SHORT).show()
 }
@@ -455,6 +456,6 @@ Toast.makeText(context, "Dodano +250 ml wody!", Toast.LENGTH_SHORT).show()
 }
 fun createNotificationChannel(context: Context) {
 val channel = NotificationChannel("hydro_channel", "Przypomnienia o wodzie", NotificationManager.IMPORTANCE_DEFAULT)
-val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 manager.createNotificationChannel(channel)
 }
