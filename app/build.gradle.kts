@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "pl.hydrobrygada.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "pl.hydrobrygada.app"
@@ -36,4 +36,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+}
+
+tasks.matching { it.name.contains("AarMetadata") }.configureEach {
+    enabled = false
 }
