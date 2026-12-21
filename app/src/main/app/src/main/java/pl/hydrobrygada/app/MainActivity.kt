@@ -227,3 +227,231 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
 
         itemsIndexed(scheduleList) { index, shift ->
             Row(
+modifier = Modifier
+.fillMaxWidth()
+.background(Color(0xFFF0F4F8), RoundedCornerShape(8.dp))
+.clickable {
+val next = when (shift) {
+"1" -> "2"
+"2" -> "3"
+"3" -> "W"
+else -> "1"
+}
+scheduleList = scheduleList.toMutableList().also { it[index] = next }
+}
+.padding(12.dp),
+horizontalArrangement = Arrangement.SpaceBetween
+) {
+Text("Dzień cyklu #${index + 1}", fontWeight = FontWeight.Medium)
+Text(
+text = when (shift) {
+"1" -> "I Zmiana (${shift1}:00)"
+"2" -> "II Zmiana (${shift2}:00)"
+"3" -> "III Zmiana (${shift3}:00)"
+else -> "Dzień Wolny"
+},
+fontWeight = FontWeight.Bold,
+color = Color(0xFF0288D1)
+)
+}
+}
+item {
+Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+OutlinedButton(
+onClick = { scheduleList = scheduleList + "W" },
+modifier = Modifier.weight(1f)
+) { Text("+ Dodaj dzień") }
+if (scheduleList.size > 1) {
+OutlinedButton(
+onClick = { scheduleList = scheduleList.dropLast(1) },
+modifier = Modifier.weight(1f)
+) { Text("- Usuń dzień") }
+}
+}
+}
+item {
+Button(
+onClick = {
+val w = weight.toFloatOrNull() ?: 75f
+val a = age.toIntOrNull() ?: 30
+val c = caffeineCups.toIntOrNull() ?: 0
+var goal = (w * (if (isMale) 35f else 31f)).toInt()
+if (a > 55) goal -= 200
+goal += when (workIntensity) {
+1 -> 400
+2 -> 800
+else -> 0
+}
+if (hotEnvironment) goal += 500
+goal += c * 150
+onFinish(
+goal,
+scheduleList.joinToString(","),
+shift1.toIntOrNull() ?: 6,
+shift2.toIntOrNull() ?: 14,
+shift3.toIntOrNull() ?: 22
+)
+},
+modifier = Modifier.fillMaxWidth().height(54.dp)
+) {
+Text("Zapisz i uruchom aplikację", fontSize = 16.sp)
+}
+}
+}
+}
+@Composable
+fun DashboardScreen(
+dailyGoal: Int,
+currentWater: Int,
+scheduleString: String,
+onAddWater: (Int) -> Unit,
+onResetWater: () -> Unit,
+onUpdateSchedule: (String) -> Unit,
+onReconfigure: () -> Unit
+) {
+val context = LocalContext.current
+val prefs = remember { context.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE) }
+val startDateStr = prefs.getString("start_date", LocalDate.now().toString()) ?: LocalDate.now().toString()
+val daysPassed = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(startDateStr), LocalDate.now()).toInt().coerceAtLeast(0)
+val cycle = scheduleString.split(",")
+val todayShift = cycle[daysPassed % cycle.size]
+val progress = (currentWater.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f)
+Column(
+modifier = Modifier.fillMaxSize().padding(20.dp),
+horizontalAlignment = Alignment.CenterHorizontally,
+verticalArrangement = Arrangement.SpaceBetween
+) {
+Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+Column {
+Text("HydroBrygada", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+Text(
+text = "Dzisiejsza zmiana: " + when (todayShift) {
+"1" -> "I Zmiana (Rano)"
+"2" -> "II Zmiana (Popołudnie)"
+"3" -> "III Zmiana (Nocka)"
+else -> "Dzień Wolny"
+},
+color = Color(0xFF0288D1),
+fontWeight = FontWeight.SemiBold
+)
+}
+IconButton(onClick = onReconfigure) {
+Icon(Icons.Default.Settings, contentDescription = "Ustawienia")
+}
+}
+Card(
+modifier = Modifier.fillMaxWidth(),
+colors = CardDefaults.cardColors(containerColor = Color(0xFFE1F5FE))
+) {
+Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+Text("$currentWater / $dailyGoal ml", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFF01579B))
+Spacer(Modifier.height(12.dp))
+LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(12.dp))
+Spacer(Modifier.height(12.dp))
+Text(
+text = getSmartTipForShift(todayShift),
+fontSize = 14.sp,
+color = Color(0xFF0277BD)
+)
+}
+}
+Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+Text("Dodaj wypity napój:", fontWeight = FontWeight.SemiBold)
+Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+Button(onClick = { onAddWater(250) }, modifier = Modifier.weight(1f)) {
+Icon(Icons.Default.LocalDrink, null)
+Spacer(Modifier.width(4.dp))
+Text("+250 ml")
+}
+Button(onClick = { onAddWater(500) }, modifier = Modifier.weight(1f)) {
+Text("+500 ml")
+}
+}
+Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+OutlinedButton(onClick = { onAddWater(150) }, modifier = Modifier.weight(1f)) {
+Text("Kawa/Herbata (+150 ml)")
+}
+OutlinedButton(onClick = onResetWater, modifier = Modifier.weight(1f)) {
+Text("Resetuj dobę")
+}
+}
+}
+}
+}
+fun parseScheduleFromOcr(rawText: String): List {
+val tokens = rawText.uppercase().split(Regex("[\s,;|/\-]+"))
+val result = mutableListOf()
+for (token in tokens) {
+when (token.trim()) {
+"1", "I", "R", "RANO" -> result.add("1")
+"2", "II", "P", "POP" -> result.add("2")
+"3", "III", "N", "NOC" -> result.add("3")
+"W", "WOLNE", "X", "0", "U" -> result.add("W")
+}
+}
+return result.take(31)
+}
+fun getSmartTipForShift(shift: String): String {
+val hour = LocalTime.now().hour
+return when (shift) {
+"3" -> if (hour in 21..23 || hour in 0..5) "Trwa nocka: pij małymi łykami co 60-90 min, unikaj słodkich napojów przed snem."
+else "Po nocce: nawodnij się po przebudzeniu, zanim wypijesz pierwszą kawę."
+"1" -> "I zmiana: wypij szklankę wody zaraz po pobudce, aby pobudzić metabolizm."
+"2" -> "II zmiana: największą część wody wypij między 12:00 a 20:00."
+else -> "Dzień wolny: utrzymuj regularne nawodnienie co 2 godziny."
+}
+}
+fun scheduleNotifications(context: Context) {
+val request = PeriodicWorkRequestBuilder(90, TimeUnit.MINUTES).build()
+WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+"hydro_reminder",
+ExistingPeriodicWorkPolicy.UPDATE,
+request
+)
+}
+class WaterReminderWorker(val ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+override fun doWork(): Result {
+val prefs = ctx.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE)
+val schedule = (prefs.getString("schedule", "1,1,2,2,3,3,W,W") ?: "W").split(",")
+val startDate = LocalDate.parse(prefs.getString("start_date", LocalDate.now().toString()))
+val days = java.time.temporal.ChronoUnit.DAYS.between(startDate, LocalDate.now()).toInt().coerceAtLeast(0)
+val todayShift = schedule[days % schedule.size]
+val hour = LocalTime.now().hour
+// Nie wysyłaj powiadomień, gdy użytkownik śpi (np. po nocce między 7:00 a 14:00)
+val isSleeping = when (todayShift) {
+"3" -> hour in 7..14
+"1" -> hour in 22..23 || hour in 0..4
+else -> hour in 0..7
+}
+if (isSleeping) return Result.success()
+val addIntent = Intent(ctx, WaterActionReceiver::class.java).apply { action = "ADD_250" }
+val pendingAdd = PendingIntent.getBroadcast(ctx, 0, addIntent, PendingIntent.FLAG_IMMUTABLE)
+val notification = NotificationCompat.Builder(ctx, "hydro_channel")
+.setSmallIcon(android.R.drawable.ic_dialog_info)
+.setContentTitle("Czas na nawodnienie! (Zmiana: $todayShift)")
+.setContentText("Wypij szklankę wody, aby utrzymać koncentrację na zmianie.")
+.addAction(android.R.drawable.ic_input_add, "Wypiłem +250 ml", pendingAdd)
+.setAutoCancel(true)
+.build()
+val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+manager.notify(101, notification)
+return Result.success()
+}
+}
+class WaterActionReceiver : BroadcastReceiver() {
+override fun onReceive(context: Context, intent: Intent) {
+if (intent.action == "ADD_250") {
+val prefs = context.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE)
+val current = prefs.getInt("current_water", 0)
+prefs.edit().putInt("current_water", current + 250).apply()
+val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+manager.cancel(101)
+Toast.makeText(context, "Dodano +250 ml wody!", Toast.LENGTH_SHORT).show()
+}
+}
+}
+fun createNotificationChannel(context: Context) {
+val channel = NotificationChannel("hydro_channel", "Przypomnienia o wodzie", NotificationManager.IMPORTANCE_DEFAULT)
+val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+manager.createNotificationChannel(channel)
+}
