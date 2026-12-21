@@ -15,23 +15,32 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.LocalDrink
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
@@ -42,6 +51,31 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
+
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF0077B6),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFCAF0F8),
+    onPrimaryContainer = Color(0xFF03045E),
+    secondary = Color(0xFF00B4D8),
+    background = Color(0xFFF4F8FB),
+    surface = Color.White,
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE2E8F0)
+)
+
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF082F49),
+    primaryContainer = Color(0xFF0C4A6E),
+    onPrimaryContainer = Color(0xFFE0F2FE),
+    secondary = Color(0xFF22D3EE),
+    background = Color(0xFF090D16),
+    surface = Color(0xFF111827),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF1E293B)
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,8 +85,13 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {}
 
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF0288D1))) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
+            val isNightTime = LocalTime.now().hour !in 6..19
+            val useDark = isSystemInDarkTheme() || isNightTime
+            MaterialTheme(colorScheme = if (useDark) DarkColors else LightColors) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
                     HydroBrygadaApp()
                 }
             }
@@ -94,7 +133,7 @@ fun HydroBrygadaApp() {
             currentWater = currentWater,
             scheduleString = scheduleString,
             onAddWater = { amount ->
-                currentWater += amount
+                currentWater = (currentWater + amount).coerceAtLeast(0)
                 prefs.edit().putInt("current_water", currentWater).apply()
             },
             onResetWater = {
@@ -109,12 +148,12 @@ fun HydroBrygadaApp() {
 @Composable
 fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
     val context = LocalContext.current
-    var weight by remember { mutableStateOf("80") }
-    var age by remember { mutableStateOf("30") }
+    var weightSlider by remember { mutableFloatStateOf(80f) }
+    var ageSlider by remember { mutableFloatStateOf(30f) }
     var isMale by remember { mutableStateOf(true) }
     var workIntensity by remember { mutableIntStateOf(1) }
     var hotEnvironment by remember { mutableStateOf(false) }
-    var caffeineCups by remember { mutableStateOf("2") }
+    var caffeineCups by remember { mutableIntStateOf(2) }
 
     var shift1 by remember { mutableStateOf("6") }
     var shift2 by remember { mutableStateOf("14") }
@@ -131,17 +170,15 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
                         val detected = parseScheduleFromOcr(visionText.text)
                         if (detected.isNotEmpty()) {
                             scheduleList = detected
-                            Toast.makeText(context, "Odczytano ${detected.size} dni z grafiku!", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Odczytano ${detected.size} dni!", Toast.LENGTH_LONG).show()
                         } else {
-                            Toast.makeText(context, "Nie wykryto symboli zmian (1, 2, 3, W). Ustaw ręcznie poniżej.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Nie wykryto zmian (1,2,3,W). Ustaw poniżej.", Toast.LENGTH_LONG).show()
                         }
                     }
                     .addOnFailureListener {
-                        Toast.makeText(context, "Błąd skanowania zdjęcia.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Błąd skanowania.", Toast.LENGTH_SHORT).show()
                     }
-            } catch (e: Exception) {
-                Toast.makeText(context, "Błąd aparatu: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
+            } catch (_: Exception) {}
         }
     }
 
@@ -152,261 +189,56 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(vertical = 24.dp)
     ) {
         item {
-            Text("Konfiguracja Profilu i Grafiku", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("Wypełnij dane, aby wyliczyć precyzyjne zapotrzebowanie na wodę.", fontSize = 14.sp, color = Color.Gray)
+            Text("Twój Profil", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+            Text(
+                "Ustaw parametry, aby aplikacja precyzyjnie dopasowała cel do Twojego organizmu i pracy.",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+            )
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = isMale, onClick = { isMale = true }, label = { Text("Mężczyzna") })
-                FilterChip(selected = !isMale, onClick = { isMale = false }, label = { Text("Kobieta") })
-            }
-        }
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = isMale,
+                            onClick = { isMale = true },
+                            label = { Text("Mężczyzna", modifier = Modifier.padding(vertical = 6.dp)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = !isMale,
+                            onClick = { isMale = false },
+                            label = { Text("Kobieta", modifier = Modifier.padding(vertical = 6.dp)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = weight, onValueChange = { weight = it }, label = { Text("Waga (kg)") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = age, onValueChange = { age = it }, label = { Text("Wiek") }, modifier = Modifier.weight(1f))
-            }
-        }
+                    Text("Waga: ${weightSlider.roundToInt()} kg", fontWeight = FontWeight.Bold)
+                    Slider(value = weightSlider, onValueChange = { weightSlider = it }, valueRange = 45f..150f)
 
-        item {
-            Text("Charakter pracy:", fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Lekka", "Umiarkowana", "Ciężka fizyczna").forEachIndexed { index, label ->
-                    FilterChip(
-                        selected = workIntensity == index,
-                        onClick = { workIntensity = index },
-                        label = { Text(label) }
-                    )
+                    Text("Wiek: ${ageSlider.roundToInt()} lat", fontWeight = FontWeight.Bold)
+                    Slider(value = ageSlider, onValueChange = { ageSlider = it }, valueRange = 18f..75f)
                 }
             }
         }
 
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = hotEnvironment, onCheckedChange = { hotEnvironment = it })
-                Text("Praca w wysokiej temperaturze / na gorącej hali")
-            }
-            OutlinedTextField(
-                value = caffeineCups,
-                onValueChange = { caffeineCups = it },
-                label = { Text("Ilość kaw / energetyków dziennie") },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        item {
-            HorizontalDivider()
-            Text("Godziny rozpoczęcia zmian (np. 6, 14, 22):", fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = shift1, onValueChange = { shift1 = it }, label = { Text("I zm.") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = shift2, onValueChange = { shift2 = it }, label = { Text("II zm.") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = shift3, onValueChange = { shift3 = it }, label = { Text("III zm.") }, modifier = Modifier.weight(1f))
-            }
-        }
-
-        item {
-            Text("Twój Grafik (zeskanuj aparatem lub kliknij dzień, aby zmienić):", fontWeight = FontWeight.SemiBold)
-            Button(
-                onClick = {
-                    val toRequest = mutableListOf(Manifest.permission.CAMERA)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        toRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    permLauncher.launch(toRequest.toTypedArray())
-                },
-                modifier = Modifier.fillMaxWidth()
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Icon(Icons.Default.CameraAlt, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Zeskanuj grafik aparatem (OCR)")
-            }
-        }
-
-        itemsIndexed(scheduleList) { index, shift ->
-            Row(
-modifier = Modifier
-.fillMaxWidth()
-.background(Color(0xFFF0F4F8), RoundedCornerShape(8.dp))
-.clickable {
-val next = when (shift) {
-"1" -> "2"
-"2" -> "3"
-"3" -> "W"
-else -> "1"
-}
-scheduleList = scheduleList.toMutableList().also { it[index] = next }
-}
-.padding(12.dp),
-horizontalArrangement = Arrangement.SpaceBetween
-) {
-Text("Dzień cyklu #${index + 1}", fontWeight = FontWeight.Medium)
-Text(
-text = when (shift) {
-"1" -> "I Zmiana (${shift1}:00)"
-"2" -> "II Zmiana (${shift2}:00)"
-"3" -> "III Zmiana (${shift3}:00)"
-else -> "Dzień Wolny"
-},
-fontWeight = FontWeight.Bold,
-color = Color(0xFF0288D1)
-)
-}
-}
-item {
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-OutlinedButton(
-onClick = { scheduleList = scheduleList + "W" },
-modifier = Modifier.weight(1f)
-) { Text("+ Dodaj dzień") }
-if (scheduleList.size > 1) {
-OutlinedButton(
-onClick = { scheduleList = scheduleList.dropLast(1) },
-modifier = Modifier.weight(1f)
-) { Text("- Usuń dzień") }
-}
-}
-}
-item {
-Button(
-onClick = {
-val w = weight.toFloatOrNull() ?: 75f
-val a = age.toIntOrNull() ?: 30
-val c = caffeineCups.toIntOrNull() ?: 0
-var goal = (w * (if (isMale) 35f else 31f)).toInt()
-if (a > 55) goal -= 200
-goal += when (workIntensity) {
-1 -> 400
-2 -> 800
-else -> 0
-}
-if (hotEnvironment) goal += 500
-goal += c * 150
-onFinish(
-goal,
-scheduleList.joinToString(","),
-shift1.toIntOrNull() ?: 6,
-shift2.toIntOrNull() ?: 14,
-shift3.toIntOrNull() ?: 22
-)
-},
-modifier = Modifier.fillMaxWidth().height(54.dp)
-) {
-Text("Zapisz i uruchom aplikację", fontSize = 16.sp)
-}
-}
-}
-}
-@Composable
-fun DashboardScreen(
-dailyGoal: Int,
-currentWater: Int,
-scheduleString: String,
-onAddWater: (Int) -> Unit,
-onResetWater: () -> Unit,
-onReconfigure: () -> Unit
-) {
-val context = LocalContext.current
-val prefs = remember { context.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE) }
-val startDateStr = prefs.getString("start_date", LocalDate.now().toString()) ?: LocalDate.now().toString()
-val daysPassed = try {
-java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(startDateStr), LocalDate.now()).toInt().coerceAtLeast(0)
-} catch (_: Exception) { 0 }
-val cycle = scheduleString.split(",").ifEmpty { listOf("W") }
-val todayShift = cycle[daysPassed % cycle.size]
-val progress = (currentWater.toFloat() / dailyGoal.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-Column(
-modifier = Modifier.fillMaxSize().padding(20.dp),
-horizontalAlignment = Alignment.CenterHorizontally,
-verticalArrangement = Arrangement.SpaceBetween
-) {
-Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-Column {
-Text("HydroBrygada", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-Text(
-text = "Dzisiejsza zmiana: " + when (todayShift) {
-"1" -> "I Zmiana (Rano)"
-"2" -> "II Zmiana (Popołudnie)"
-"3" -> "III Zmiana (Nocka)"
-else -> "Dzień Wolny"
-},
-color = Color(0xFF0288D1),
-fontWeight = FontWeight.SemiBold
-)
-}
-IconButton(onClick = onReconfigure) {
-Icon(Icons.Default.Settings, contentDescription = "Ustawienia")
-}
-}
-Card(
-modifier = Modifier.fillMaxWidth(),
-colors = CardDefaults.cardColors(containerColor = Color(0xFFE1F5FE))
-) {
-Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-Text("$currentWater / $dailyGoal ml", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFF01579B))
-Spacer(Modifier.height(12.dp))
-LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(12.dp))
-Spacer(Modifier.height(12.dp))
-Text(
-text = getSmartTipForShift(todayShift),
-fontSize = 14.sp,
-color = Color(0xFF0277BD)
-)
-}
-}
-Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-Text("Dodaj wypity napój:", fontWeight = FontWeight.SemiBold)
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-Button(onClick = { onAddWater(250) }, modifier = Modifier.weight(1f)) {
-Icon(Icons.Default.LocalDrink, null)
-Spacer(Modifier.width(4.dp))
-Text("+250 ml")
-}
-Button(onClick = { onAddWater(500) }, modifier = Modifier.weight(1f)) {
-Text("+500 ml")
-}
-}
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-OutlinedButton(onClick = { onAddWater(150) }, modifier = Modifier.weight(1f)) {
-Text("Kawa/Herbata (+150 ml)")
-}
-OutlinedButton(onClick = onResetWater, modifier = Modifier.weight(1f)) {
-Text("Resetuj dobę")
-}
-}
-}
-}
-}
-fun parseScheduleFromOcr(rawText: String): List<String> {
-val tokens = rawText.uppercase().split(Regex("[\\s,;|/\\-]+"))
-val result = mutableListOf<String>()
-for (token in tokens) {
-when (token.trim()) {
-"1", "I", "R", "RANO" -> result.add("1")
-"2", "II", "P", "POP" -> result.add("2")
-"3", "III", "N", "NOC" -> result.add("3")
-"W", "WOLNE", "X", "0", "U" -> result.add("W")
-}
-}
-return result.take(31)
-}
-fun getSmartTipForShift(shift: String): String {
-val hour = LocalTime.now().hour
-return when (shift) {
-"3" -> if (hour in 21..23 || hour in 0..5) "Trwa nocka: pij małymi łykami co 60-90 min, unikaj słodkich napojów przed snem."
-else "Po nocce: nawodnij się po przebudzeniu, zanim wypijesz pierwszą kawę."
-"1" -> "I zmiana: wypij szklankę wody zaraz po pobudce, aby pobudzić metabolizm."
-"2" -> "II zmiana: największą część wody wypij między 12:00 a 20:00."
-else -> "Dzień wolny: utrzymuj regularne nawodnienie co 2 godziny."
-}
-}
 fun scheduleNotifications(context: Context) {
-val request = PeriodicWorkRequestBuilder<WaterReminderWorker>(90, TimeUnit.MINUTES).build()
+val request = PeriodicWorkRequestBuilder(90, TimeUnit.MINUTES).build()
 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
 "hydro_reminder",
 ExistingPeriodicWorkPolicy.UPDATE,
@@ -431,8 +263,8 @@ val addIntent = Intent(ctx, WaterActionReceiver::class.java).apply { action = "A
 val pendingAdd = PendingIntent.getBroadcast(ctx, 0, addIntent, PendingIntent.FLAG_IMMUTABLE)
 val notification = NotificationCompat.Builder(ctx, "hydro_channel")
 .setSmallIcon(android.R.drawable.ic_dialog_info)
-.setContentTitle("Czas na nawodnienie! (Zmiana: $todayShift)")
-.setContentText("Wypij szklankę wody, aby utrzymać koncentrację na zmianie.")
+.setContentTitle("Czas na wodę! (Zmiana: $todayShift)")
+.setContentText("Wypij szklankę wody, aby utrzymać formę na zmianie.")
 .addAction(android.R.drawable.ic_input_add, "Wypiłem +250 ml", pendingAdd)
 .setAutoCancel(true)
 .build()
@@ -448,7 +280,6 @@ val prefs = context.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE)
 val current = prefs.getInt("current_water", 0)
 prefs.edit().putInt("current_water", current + 250).apply()
 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
 manager.cancel(101)
 Toast.makeText(context, "Dodano +250 ml wody!", Toast.LENGTH_SHORT).show()
 }
