@@ -249,7 +249,23 @@ fun GitHubUpdateCard(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(
-                            enabled = !checkingUpdate && downloadProgress == null,
-                            onClick = {
-                                checking
+                       OutlinedButton(
+                enabled = !checkingUpdate && downloadProgress == null,
+                onClick = {
+                    checkingUpdate = true
+                    updateStatus = "Sprawdzanie GitHuba..."
+                    scope.launch {
+                        val rel = fetchLatestGitHubRelease(owner, repo)
+                        latestRelease = rel
+                        checkingUpdate = false
+                        updateStatus = when {
+                            rel == null -> "Nie udało się pobrać informacji o release."
+                            isNewerVersion(rel.tagName, currentVersion) ->
+                                "Nowa wersja ${rel.tagName} jest gotowa do pobrania."
+                            else -> "Masz najnowszą wersję (${rel.tagName})."
+                        }
+                    }
+                }
+            ) {
+                Text("Sprawdź")
+            }
