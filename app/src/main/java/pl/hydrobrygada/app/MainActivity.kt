@@ -472,16 +472,3 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
                     onClick = {
     scheduleList = scheduleList.toMutableList().apply { add("W") }
 }
-fun parseScheduleFromOcr(rawText: String): List<String> {
-    val tokens = rawText.uppercase().split(Regex("[\\s,;|/\\-]+"))
-    val result = mutableListOf<String>()
-    for (token in tokens) {
-        when (token.trim()) {
-            "1", "I", "R", "RANO" -> result.add("1")
-            "2", "II", "P", "POP" -> result.add("2")
-            "3", "III", "N", "NOC" -> result.add("3")
-            "W", "WOLNE", "X", "0", "U" -> result.add("W")
-        }
-    }
-    return result.take(31)
-}
