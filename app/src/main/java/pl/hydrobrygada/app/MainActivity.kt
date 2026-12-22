@@ -596,6 +596,29 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(vertical = 18.dp)
     ) {
-        item {
+      item {
             Row(
-                modifier =
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("HydroBrygada", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        "Grafik: $scheduleString",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row {
+                    IconButton(onClick = onOpenUpdates) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = "Aktualizacje")
+                    }
+                    IconButton(onClick = onReconfigure) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Konfiguracja")
+                    }
+                }
+            }
+        }
