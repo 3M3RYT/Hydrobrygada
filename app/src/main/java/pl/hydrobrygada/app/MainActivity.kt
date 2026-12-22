@@ -268,4 +268,33 @@ fun GitHubUpdateCard(
                 }
             ) {
                 Text("Sprawdź")
+         }
+
+                        if (hasUpdate && latestRelease?.apkUrl != null) {
+                            Button(
+                                enabled = downloadProgress == null,
+                                onClick = {
+                                    val url = latestRelease!!.apkUrl!!
+                                    downloadProgress = 0
+                                    updateStatus = "Pobieranie APK..."
+                                    scope.launch {
+                                        val res = downloadAndInstallApk(context, url) { pct ->
+                                            downloadProgress = pct
+                                        }
+                                        downloadProgress = null
+                                        updateStatus = res.fold(
+                                            onSuccess = { "Otwarto instalator pakietu." },
+                                            onFailure = { it.message ?: "Błąd instalacji." }
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text("Zainstaluj")
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+}
