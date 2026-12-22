@@ -111,108 +111,121 @@ suspend fun downloadAndInstallApk(
             context.startActivity(installIntent)
         }
     }
-}var updatesExpanded by remember { mutableStateOf(false) }
-var checkingUpdate by remember { mutableStateOf(false) }
-var latestRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
-var updateStatus by remember { mutableStateOf<String?>(null) }
-var downloadProgress by remember { mutableStateOf<Int?>(null) }
-val scope = rememberCoroutineScope()
-val currentVersion = remember {
-    try {
-        val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageManagerFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0)
-        }
-        pInfo.versionName ?: "1.0"
-    } catch (_: Exception) {
-        "1.0"
-    }
 }
 
-val hasUpdate = latestRelease?.let { isNewerVersion(it.tagName, currentVersion) } == true
-
-Card(
-    shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.cardColors(
-        containerColor = if (hasUpdate) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surface
-    )
+@Composable
+fun GitHubUpdateCard(
+    modifier: Modifier = Modifier,
+    owner: String = "3M3RYT",
+    repo: String = "Hydrobrygada"
 ) {
-    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { updatesExpanded = !updatesExpanded },
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    if (hasUpdate) "Dostępna aktualizacja (${latestRelease?.tagName})" else "Aktualizacje GitHub",
-                    fontWeight = FontWeight.Bold
+    val context = LocalContext.current
+    var updatesExpanded by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var latestRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var downloadProgress by remember { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val currentVersion = remember(context) {
+        try {
+            val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageManagerFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            pInfo.versionName ?: "1.0"
+        } catch (_: Exception) {
+            "1.0"
+        }
+    }
+
+    val hasUpdate = latestRelease?.let { isNewerVersion(it.tagName, currentVersion) } == true
+
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (hasUpdate) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { updatesExpanded = !updatesExpanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        if (hasUpdate) "Dostępna aktualizacja (${latestRelease?.tagName})" else "Aktualizacje GitHub",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    if (updatesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = "Rozwiń"
                 )
             }
-            Icon(
-                if (updatesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = "Rozwiń"
-            )
-        }
 
-        AnimatedVisibility(visible = updatesExpanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Obecna wersja: $currentVersion", fontSize = 13.sp)
-                updateStatus?.let { Text(it, fontSize = 13.sp) }
-                downloadProgress?.let { pct ->
-                    LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        enabled = !checkingUpdate && downloadProgress == null,
-                        onClick = {
-                            checkingUpdate = true
-                            updateStatus = "Sprawdzanie GitHuba..."
-                            scope.launch {
-                                val rel = fetchLatestGitHubRelease("TWOJ_LOGIN", "Hydrobrygada")
-                                latestRelease = rel
-                                checkingUpdate = false
-                                updateStatus = when {
-                                    rel == null -> "Nie udało się pobrać informacji o release."
-                                    isNewerVersion(rel.tagName, currentVersion) ->
-                                        "Nowa wersja ${rel.tagName} jest gotowa do pobrania."
-                                    else -> "Masz najnowszą wersję (${rel.tagName})."
-                                }
-                            }
-                        }
-                    ) {
-                        Text("Sprawdź")
+            AnimatedVisibility(visible = updatesExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Obecna wersja: $currentVersion", fontSize = 13.sp)
+                    updateStatus?.let { Text(it, fontSize = 13.sp) }
+                    downloadProgress?.let { pct ->
+                        LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
                     }
-
-                    if (hasUpdate && latestRelease?.apkUrl != null) {
-                        Button(
-                            enabled = downloadProgress == null,
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            enabled = !checkingUpdate && downloadProgress == null,
                             onClick = {
-                                val url = latestRelease!!.apkUrl!!
-                                downloadProgress = 0
-                                updateStatus = "Pobieranie APK..."
+                                checkingUpdate = true
+                                updateStatus = "Sprawdzanie GitHuba..."
                                 scope.launch {
-                                    val res = downloadAndInstallApk(context, url) { pct ->
-                                        downloadProgress = pct
+                                    val rel = fetchLatestGitHubRelease(owner, repo)
+                                    latestRelease = rel
+                                    checkingUpdate = false
+                                    updateStatus = when {
+                                        rel == null -> "Nie udało się pobrać informacji o release."
+                                        isNewerVersion(rel.tagName, currentVersion) ->
+                                            "Nowa wersja ${rel.tagName} jest gotowa do pobrania."
+                                        else -> "Masz najnowszą wersję (${rel.tagName})."
                                     }
-                                    downloadProgress = null
-                                    updateStatus = res.fold(
-                                        onSuccess = { "Otwarto instalator pakietu." },
-                                        onFailure = { it.message ?: "Błąd instalacji." }
-                                    )
                                 }
                             }
                         ) {
-                            Text("Zainstaluj")
+                            Text("Sprawdź")
+                        }
+
+                        if (hasUpdate && latestRelease?.apkUrl != null) {
+                            Button(
+                                enabled = downloadProgress == null,
+                                onClick = {
+                                    val url = latestRelease!!.apkUrl!!
+                                    downloadProgress = 0
+                                    updateStatus = "Pobieranie APK..."
+                                    scope.launch {
+                                        val res = downloadAndInstallApk(context, url) { pct ->
+                                            downloadProgress = pct
+                                        }
+                                        downloadProgress = null
+                                        updateStatus = res.fold(
+                                            onSuccess = { "Otwarto instalator pakietu." },
+                                            onFailure = { it.message ?: "Błąd instalacji." }
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text("Zainstaluj")
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
