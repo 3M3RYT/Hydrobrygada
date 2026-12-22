@@ -5,7 +5,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +50,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+
 data class GitHubReleaseInfo(
     val tagName: String,
     val apkUrl: String?,
@@ -71,7 +76,7 @@ private fun isNewerVersion(remoteTag: String, currentVersionName: String): Boole
 
 suspend fun fetchLatestGitHubRelease(owner: String, repo: String): GitHubReleaseInfo? =
     withContext(Dispatchers.IO) {
-        val url = java.net.URL("https://api.github.com/repos/$owner/$repo/releases/latest")
+        val url = URL("https://api.github.com/repos/$owner/$repo/releases/latest")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             setRequestProperty("Accept", "application/vnd.github+json")
@@ -111,12 +116,15 @@ suspend fun downloadAndInstallApk(
     runCatching {
         val outDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val apkFile = File(outDir, "hydrobrygada-update.apk")
-        val conn = (java.net.URL(apkUrl).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
             setRequestProperty("User-Agent", "HydroBrygada-App")
             connectTimeout = 15_000
             readTimeout = 30_000
         }
         try {
+            if (conn.responseCode !in 200..299) {
+                error("Błąd pobierania APK (HTTP ${conn.responseCode})")
+            }
             val total = conn.contentLength.coerceAtLeast(1)
             conn.inputStream.use { input ->
                 apkFile.outputStream().use { output ->
@@ -143,7 +151,7 @@ suspend fun downloadAndInstallApk(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 !context.packageManager.canRequestPackageInstalls()
             ) {
-                val settingsIntent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                     data = Uri.parse("package:${context.packageName}")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -176,21 +184,21 @@ fun GitHubUpdateCard(
     val scope = rememberCoroutineScope()
 
     val currentVersion = remember(context) {
-    try {
-        val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.PackageInfoFlags.of(0)
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0)
+        try {
+            val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            pInfo.versionName ?: "1.0"
+        } catch (_: Exception) {
+            "1.0"
         }
-        pInfo.versionName ?: "1.0"
-    } catch (_: Exception) {
-        "1.0"
     }
-}
 
     val hasUpdate = latestRelease?.let { isNewerVersion(it.tagName, currentVersion) } == true
 
@@ -210,8 +218,15 @@ fun GitHubUpdateCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                     Text(
                         if (hasUpdate) "Dostępna aktualizacja (${latestRelease?.tagName})" else "Aktualizacje GitHub",
                         fontWeight = FontWeight.Bold
@@ -228,55 +243,13 @@ fun GitHubUpdateCard(
                     Text("Obecna wersja: $currentVersion", fontSize = 13.sp)
                     updateStatus?.let { Text(it, fontSize = 13.sp) }
                     downloadProgress?.let { pct ->
-                        LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            progress = { pct / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
                             enabled = !checkingUpdate && downloadProgress == null,
                             onClick = {
-                                checkingUpdate = true
-                                updateStatus = "Sprawdzanie GitHuba..."
-                                scope.launch {
-                                    val rel = fetchLatestGitHubRelease(owner, repo)
-                                    latestRelease = rel
-                                    checkingUpdate = false
-                                    updateStatus = when {
-                                        rel == null -> "Nie udało się pobrać informacji o release."
-                                        isNewerVersion(rel.tagName, currentVersion) ->
-                                            "Nowa wersja ${rel.tagName} jest gotowa do pobrania."
-                                        else -> "Masz najnowszą wersję (${rel.tagName})."
-                                    }
-                                }
-                            }
-                        ) {
-                            Text("Sprawdź")
-                        }
-
-                        if (hasUpdate && latestRelease?.apkUrl != null) {
-                            Button(
-                                enabled = downloadProgress == null,
-                                onClick = {
-                                    val url = latestRelease!!.apkUrl!!
-                                    downloadProgress = 0
-                                    updateStatus = "Pobieranie APK..."
-                                    scope.launch {
-                                        val res = downloadAndInstallApk(context, url) { pct ->
-                                            downloadProgress = pct
-                                        }
-                                        downloadProgress = null
-                                        updateStatus = res.fold(
-                                            onSuccess = { "Otwarto instalator pakietu." },
-                                            onFailure = { it.message ?: "Błąd instalacji." }
-                                        )
-                                    }
-                                }
-                            ) {
-                                Text("Zainstaluj")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+                                checking
