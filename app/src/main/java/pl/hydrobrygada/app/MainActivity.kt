@@ -298,3 +298,37 @@ fun GitHubUpdateCard(
         }
     }
 }
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                File(filesDir, "crash.txt").writeText(throwable.stackTraceToString())
+            } catch (_: Exception) {
+            }
+            previousHandler?.uncaughtException(thread, throwable)
+        }
+
+        setContent {
+            MaterialTheme {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "HydroBrygada",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        GitHubUpdateCard()
+                    }
+                }
+            }
+        }
+    }
+}
