@@ -469,4 +469,6 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = { scheduleList = scheduleList +
+                    onClick = {
+    scheduleList = scheduleList.toMutableList().apply { add("W") }
+}
