@@ -468,7 +468,11 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = {
-    scheduleList = scheduleList.toMutableList().apply { add("W") }
+    OutlinedButton(
+        onClick = {
+            scheduleList = scheduleList.toMutableList().apply { add("W") }
+        }
+    ) {
+        Text("+ Dzień wolny")
+    }
 }
