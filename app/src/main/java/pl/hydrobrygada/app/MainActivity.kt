@@ -618,7 +618,7 @@ fun DashboardScreen(
                     }
                     IconButton(onClick = onReconfigure) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Konfiguracja")
-                    }
-                }
+    }
             }
         }
+    }
