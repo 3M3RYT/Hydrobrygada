@@ -192,22 +192,21 @@ fun HydroBrygadaApp() {
             }
             isOnboarded = true
         }
-    } else {
+        } else {
         DashboardScreen(
             dailyGoal = dailyGoal,
             entries = entries,
             drinkVolumes = drinkVolumes,
             scheduleString = scheduleString,
-            onAddDrink = { drink ->
+                        onAddDrink = { drink ->
                 val ml = drinkVolumes[drink.id] ?: drink.defaultMl
-                persistEntries(
-                    entries + DrinkEntry(
-                        rawMl = ml,
-                        factor = drink.hydrationFactor,
-                        label = drink.name
-                    )
-                )
+                 val nextList = entries.toMutableList().apply {
+                    add(DrinkEntry(rawMl = ml, factor = drink.hydrationFactor, label = drink.name))
+                }
+                persistEntries(nextList)
             },
+
+
             onUpdateDrinkVolume = { drinkId, newMl ->
                 val safeMl = newMl.coerceIn(50, 2500)
                 drinkVolumes = drinkVolumes.toMutableMap().apply { put(drinkId, safeMl) }
