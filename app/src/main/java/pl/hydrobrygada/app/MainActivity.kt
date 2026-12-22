@@ -176,18 +176,21 @@ fun GitHubUpdateCard(
     val scope = rememberCoroutineScope()
 
     val currentVersion = remember(context) {
-        try {
-            val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageManagerFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0)
-            }
-            pInfo.versionName ?: "1.0"
-        } catch (_: Exception) {
-            "1.0"
+    try {
+        val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
         }
+        pInfo.versionName ?: "1.0"
+    } catch (_: Exception) {
+        "1.0"
     }
+}
 
     val hasUpdate = latestRelease?.let { isNewerVersion(it.tagName, currentVersion) } == true
 
