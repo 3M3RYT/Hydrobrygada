@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -26,7 +25,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -35,14 +33,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +53,9 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+
+private const val CHANNEL_ID = "hydro_reminders"
+private const val WORK_TAG = "hydro_hydration_worker"
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF0077B6),
@@ -192,21 +191,19 @@ fun HydroBrygadaApp() {
             }
             isOnboarded = true
         }
-        } else {
+    } else {
         DashboardScreen(
             dailyGoal = dailyGoal,
             entries = entries,
             drinkVolumes = drinkVolumes,
             scheduleString = scheduleString,
-                        onAddDrink = { drink ->
+            onAddDrink = { drink ->
                 val ml = drinkVolumes[drink.id] ?: drink.defaultMl
-                 val nextList = entries.toMutableList().apply {
+                val nextList = entries.toMutableList().apply {
                     add(DrinkEntry(rawMl = ml, factor = drink.hydrationFactor, label = drink.name))
                 }
                 persistEntries(nextList)
             },
-
-
             onUpdateDrinkVolume = { drinkId, newMl ->
                 val safeMl = newMl.coerceIn(50, 2500)
                 drinkVolumes = drinkVolumes.toMutableMap().apply { put(drinkId, safeMl) }
@@ -467,12 +464,329 @@ fun OnboardingScreen(onFinish: (Int, String, Int, Int, Int) -> Unit) {
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    OutlinedButton(
-        onClick = {
-            scheduleList = scheduleList.toMutableList().apply { add("W") }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        if (scheduleList.size < 31) {
+                            scheduleList = scheduleList.toMutableList().apply { add("W") }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("+ Dzień wolny")
+                }
+                Button(
+                    onClick = {
+                        val baseMl = (weightSlider * 33f).roundToInt()
+                        val workBonus = workIntensity * 350
+                        val heatBonus = if (hotEnvironment) 500 else 0
+                        val sexBonus = if (isMale) 200 else 0
+                        val goal = (baseMl + workBonus + heatBonus + sexBonus).coerceIn(1800, 5000)
+                        val s1 = shift1.trim().toIntOrNull()?.coerceIn(0, 23) ?: 6
+                        val s2 = shift2.trim().toIntOrNull()?.coerceIn(0, 23) ?: 14
+                        val s3 = shift3.trim().toIntOrNull()?.coerceIn(0, 23) ?: 22
+                        val sched = scheduleList.joinToString(",").ifBlank { "1,1,2,2,3,3,W,W" }
+                        onFinish(goal, sched, s1, s2, s3)
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Zapisz")
+                }
+            }
         }
-    ) {
-        Text("+ Dzień wolny")
     }
+}
+
+@Composable
+fun DashboardScreen(
+    dailyGoal: Int,
+    entries: List<DrinkEntry>,
+    drinkVolumes: Map<String, Int>,
+    scheduleString: String,
+    onAddDrink: (DrinkOption) -> Unit,
+    onUpdateDrinkVolume: (String, Int) -> Unit,
+    onUndoLast: () -> Unit,
+    onRemoveEntry: (Int) -> Unit,
+    onResetWater: () -> Unit,
+    onReconfigure: () -> Unit
+) {
+    val totalEffectiveMl = entries.sumOf { it.effectiveMl }
+    val progress = if (dailyGoal > 0) (totalEffectiveMl.toFloat() / dailyGoal).coerceIn(0f, 1.5f) else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 500),
+        label = "hydration_progress"
+    )
+
+    var selectedDrinkForEdit by remember { mutableStateOf<DrinkOption?>(null) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(vertical = 18.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("HydroBrygada", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        "Grafik: $scheduleString",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onReconfigure) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Konfiguracja")
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val ringColor = MaterialTheme.colorScheme.primary
+                    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(160.dp)) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round)
+                            drawArc(trackColor, 0f, 360f, false, style = stroke)
+                            drawArc(ringColor, -90f, animatedProgress * 360f, false, style = stroke)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "$totalEffectiveMl ml",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                "cel: $dailyGoal ml",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = onUndoLast, enabled = entries.isNotEmpty()) {
+                            Icon(Icons.Rounded.Undo, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Cofnij")
+                        }
+                        OutlinedButton(onClick = onResetWater, enabled = entries.isNotEmpty()) {
+                            Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Reset")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text("Szybki wpis", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
+
+        itemsIndexed(defaultDrinks.chunked(2)) { _, rowDrinks ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                rowDrinks.forEach { drink ->
+                    val currentMl = drinkVolumes[drink.id] ?: drink.defaultMl
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onAddDrink(drink) },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(drink.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                IconButton(
+                                    onClick = { selectedDrinkForEdit = drink },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Zmień pojemność", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Text(drink.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("$currentMl ml", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                        }
+                    }
+                }
+                if (rowDrinks.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        if (entries.isNotEmpty()) {
+            item {
+                Text("Dzisiejsza historia", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            itemsIndexed(entries.reversed()) { revIndex, entry ->
+                val actualIndex = entries.lastIndex - revIndex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("${entry.label} • ${entry.time}", fontWeight = FontWeight.SemiBold)
+                        Text("${entry.rawMl} ml (efektywnie ${entry.effectiveMl} ml)", fontSize = 12.sp)
+                    }
+                    IconButton(onClick = { onRemoveEntry(actualIndex) }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Usuń wpis")
+                    }
+                }
+            }
+        }
+    }
+
+    selectedDrinkForEdit?.let { drink ->
+        var mlInput by remember(drink.id) {
+            mutableStateOf((drinkVolumes[drink.id] ?: drink.defaultMl).toString())
+        }
+        AlertDialog(
+            onDismissRequest = { selectedDrinkForEdit = null },
+            title = { Text("Pojemność: ${drink.name}") },
+            text = {
+                OutlinedTextField(
+                    value = mlInput,
+                    onValueChange = { mlInput = it.filter(Char::isDigit) },
+                    label = { Text("Mililitry (50–2500)") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val parsed = mlInput.toIntOrNull()
+                        if (parsed != null) {
+                            onUpdateDrinkVolume(drink.id, parsed)
+                        }
+                        selectedDrinkForEdit = null
+                    }
+                ) {
+                    Text("Zapisz")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedDrinkForEdit = null }) {
+                    Text("Anuluj")
+                }
+            }
+        )
+    }
+}
+
+private fun parseDrinkHistory(raw: String?): List<DrinkEntry> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return raw.split(";").mapNotNull { part ->
+        val cols = part.split("|")
+        if (cols.size < 4) return@mapNotNull null
+        val rawMl = cols[0].toIntOrNull() ?: return@mapNotNull null
+        val factor = cols[1].toFloatOrNull() ?: 1.0f
+        DrinkEntry(rawMl = rawMl, factor = factor, label = cols[2], time = cols[3])
+    }
+}
+
+private fun saveDrinkHistoryToPrefs(prefs: SharedPreferences, entries: List<DrinkEntry>) {
+    val serialized = entries.joinToString(";") { e ->
+        "${e.rawMl}|${e.factor}|${e.label.replace("|", "/")}|${e.time}"
+    }
+    prefs.edit().putString("drink_history", serialized).apply()
+}
+
+private fun createNotificationChannel(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Przypomnienia o nawodnieniu",
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(channel)
+    }
+}
+
+private fun scheduleNotifications(context: Context) {
+    val request = PeriodicWorkRequestBuilder<HydrationWorker>(2, TimeUnit.HOURS)
+        .addTag(WORK_TAG)
+        .build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        WORK_TAG,
+        ExistingPeriodicWorkPolicy.UPDATE,
+        request
+    )
+}
+
+class HydrationWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : Worker(appContext, workerParams) {
+    override fun doWork(): Result {
+        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            0,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("HydroBrygada")
+            .setContentText("Czas na szklankę wody na zmianie!")
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(1001, notification)
+        return Result.success()
+    }
+}
+
+fun parseScheduleFromOcr(rawText: String): List<String> {
+    val tokens = rawText.uppercase().split(Regex("[\\s,;|/\\-]+"))
+    val result = mutableListOf<String>()
+    for (token in tokens) {
+        when (token.trim()) {
+            "1", "I", "R", "RANO" -> result.add("1")
+            "2", "II", "P", "POP" -> result.add("2")
+            "3", "III", "N", "NOC" -> result.add("3")
+            "W", "WOLNE", "X", "0", "U" -> result.add("W")
+        }
+    }
+    return result.take(31)
 }
