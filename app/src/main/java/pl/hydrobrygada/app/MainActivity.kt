@@ -7,19 +7,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -47,18 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
-import androidx.core.content.FileProvider
 import androidx.work.*
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -108,12 +96,6 @@ data class DrinkEntry(
 ) {
     val effectiveMl: Int get() = (rawMl * factor).roundToInt()
 }
-
-data class GitHubReleaseInfo(
-    val tagName: String,
-    val apkUrl: String?,
-    val notes: String
-)
 
 private val defaultDrinks = listOf(
     DrinkOption("water", "Szklanka wody", 250, 1.0f, Icons.Rounded.LocalDrink),
@@ -474,374 +456,6 @@ fun OnboardingScreen(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.Rounded.CameraAlt, contentDescription = null)
-  List<String> = listOf("1", "1", "2", "2", "3", "3", "W", "W"),
-    onFinish: (
-        goal: Int,
-        sched: String,
-        s1: Int,
-        s2: Int,
-        s3: Int,
-        weight: Float,
-        age: Int,
-        isMale: Boolean,
-        workIntensity: Int,
-        hotEnv: Boolean,
-        caffeine: Int
-    ) -> Unit
-) {
-    val context = LocalContext.current
-    var weightSlider by remember { mutableFloatStateOf(initialWeight.coerceIn(45f, 150f)) }
-    var ageSlider by remember { mutableFloatStateOf(initialAge.coerceIn(18f, 75f)) }
-    var isMale by remember { mutableStateOf(initialIsMale) }
-    var workIntensity by remember { mutableIntStateOf(initialWorkIntensity.coerceIn(0, 2)) }
-    var hotEnvironment by remember { mutableStateOf(initialHotEnv) }
-    var caffeineCups by remember { mutableIntStateOf(initialCaffeine.coerceIn(0, 10)) }
-    var shift1 by remember { mutableStateOf(initialShift1) }
-    var shift2 by remember { mutableStateOf(initialShift2) }
-    var shift3 by remember { mutableStateOf(initialShift3) }
-    var scheduleList by remember { mutableStateOf(initialSchedule) }
-
-    val previewGoal = calculateDailyWaterGoalMl(
-        weightKg = weightSlider,
-        ageYears = ageSlider.roundToInt(),
-        isMale = isMale,
-        workIntensity = workIntensity,
-        hotEnvironment = hotEnvironment,
-        caffeineCups = caffeineCups
-    )
-
-    val cameraLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicturePreview()
-    ) { bitmap: Bitmap? ->
-        if (bitmap != null) {
-            try {
-                val image = InputImage.fromBitmap(bitmap, 0)
-                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                    .process(image)
-                    .addOnSuccessListener { visionText ->
-                        val detected = parseScheduleFromOcr(visionText.text)
-                        if (detected.isNotEmpty()) {
-                            scheduleList = detected
-                            Toast.makeText(context, "Odczytano ${detected.size} dni!", Toast.LENGTH_LONG).show()
-                        } else {
-                            Toast.makeText(context, "Nie wykryto zmian (1,2,3,W). Ustaw poniżej.", Toast.LENGTH_LONG).show()
-                        }
-                    }
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    val permLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        if (perms[Manifest.permission.CAMERA] == true) {
-            cameraLauncher.launch(null)
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 24.dp)
-    ) {
-        item {
-            Text("Twój Profil", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-            Text(
-                "Dopasuj cel do swojego organizmu i pracy zmianowej.",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-            )
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        FilterChip(
-                            selected = isMale,
-                            onClick = { isMale = true },
-                            label = { Text("Mężczyzna") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = !isMale,
-                            onClick = { isMale = false },
-                            label = { Text("Kobieta") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Text("Waga: ${weightSlider.roundToInt()} kg", fontWeight = FontWeight.Bold)
-                    Slider(value = weightSlider, onValueChange = { weightSlider = it }, valueRange = 45f..150f)
-                    Text("Wiek: ${ageSlider.roundToInt()} lat", fontWeight = FontWeight.Bold)
-                    Slider(value = ageSlider, onValueChange = { ageSlider = it }, valueRange = 18f..75f)
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Warunki w pracy", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Lekka", "Średnia", "Fizyczna").forEachIndexed { index, label ->
-                            FilterChip(
-                                selected = workIntensity == index,
-                                onClick = { workIntensity = index },
-                                label = { Text(label) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { hotEnvironment = !hotEnvironment }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Switch(checked = hotEnvironment, onCheckedChange = { hotEnvironment = it })
-                        Spacer(Modifier.width(12.dp))
-                        Text("Gorąca hala / wysoka temperatura")
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Kawy / energetyki dziennie:")
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { if (caffeineCups > 0) caffeineCups-- }) {
-                                Icon(Icons.Rounded.RemoveCircleOutline, null)
-                            }
-                            Text("$caffeineCups", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            IconButton(onClick = { if (caffeineCups < 10) caffeineCups++ }) {
-                                Icon(Icons.Rounded.AddCircleOutline, null)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("System 4-brygadowy", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = shift1,
-                            onValueChange = { shift1 = it },
-                            label = { Text("I zm.") },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        OutlinedTextField(
-                            value = shift2,
-                            onValueChange = { shift2 = it },
-                            label = { Text("II zm.") },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        OutlinedTextField(
-                            value = shift3,
-                            onValueChange = { shift3 = it },
-                            label = { Text("III zm.") },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val toRequest = mutableListOf(Manifest.permission.CAMERA)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                toRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            permLauncher.launch(toRequest.toTypedArray())
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.CameraAlt, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Zeskanuj grafik aparatem")
-                    }
-                    Text(
-                        "Lub dotknij dzień, aby zmienić:",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                }
-            }
-        }
-
-        itemsIndexed(scheduleList) { index, shift ->
-            val badgeColor = when (shift) {
-NG).show()
-                        } else {
-                            Toast.makeText(context, "Nie wykryto zmian (1,2,3,W). Ustaw poniżej.", Toast.LENGTH_LONG).show()
-                        }
-                    }
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    val permLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        if (perms[Manifest.permission.CAMERA] == true) {
-            cameraLauncher.launch(null)
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 24.dp)
-    ) {
-        item {
-            Text("Twój Profil", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-            Text(
-                "Dopasuj cel do swojego organizmu i pracy zmianowej.",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-            )
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        FilterChip(
-                            selected = isMale,
-                            onClick = { isMale = true },
-                            label = { Text("Mężczyzna") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = !isMale,
-                            onClick = { isMale = false },
-                            label = { Text("Kobieta") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Text("Waga: ${weightSlider.roundToInt()} kg", fontWeight = FontWeight.Bold)
-                    Slider(value = weightSlider, onValueChange = { weightSlider = it }, valueRange = 45f..150f)
-                    Text("Wiek: ${ageSlider.roundToInt()} lat", fontWeight = FontWeight.Bold)
-                    Slider(value = ageSlider, onValueChange = { ageSlider = it }, valueRange = 18f..75f)
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Warunki w pracy", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Lekka", "Średnia", "Fizyczna").forEachIndexed { index, label ->
-                            FilterChip(
-                                selected = workIntensity == index,
-                                onClick = { workIntensity = index },
-                                label = { Text(label) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { hotEnvironment = !hotEnvironment }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Switch(checked = hotEnvironment, onCheckedChange = { hotEnvironment = it })
-                        Spacer(Modifier.width(12.dp))
-                        Text("Gorąca hala / wysoka temperatura")
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Kawy / energetyki dziennie:")
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { if (caffeineCups > 0) caffeineCups-- }) {
-                                Icon(Icons.Rounded.RemoveCircleOutline, null)
-                            }
-                            Text("$caffeineCups", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            IconButton(onClick = { if (caffeineCups < 10) caffeineCups++ }) {
-                                Icon(Icons.Rounded.AddCircleOutline, null)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("System 4-brygadowy", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = shift1,
-                            onValueChange = { shift1 = it },
-                            label = { Text("I zm.") },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        OutlinedTextField(
-                            value = shift2,
-                            onValueChange = { shift2 = it },
-                            label = { Text("II zm.") },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        OutlinedTextField(
-                            value = shift3,
-                            onValueChange = { shift3 = it },
-                            label = { Text("III zm.") },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val toRequest = mutableListOf(Manifest.permission.CAMERA)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                toRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            permLauncher.launch(toRequest.toTypedArray())
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.CameraAlt, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Zeskanuj grafik aparatem")
                     }
@@ -900,6 +514,33 @@ NG).show()
         }
 
         item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Wyliczony cel dzienny:",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        "$previewGoal ml",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+
+        item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = {
@@ -914,16 +555,23 @@ NG).show()
                 }
                 Button(
                     onClick = {
-                        val baseMl = (weightSlider * 33f).roundToInt()
-                        val workBonus = workIntensity * 350
-                        val heatBonus = if (hotEnvironment) 500 else 0
-                        val sexBonus = if (isMale) 200 else 0
-                        val goal = (baseMl + workBonus + heatBonus + sexBonus).coerceIn(1800, 5000)
                         val s1 = shift1.trim().toIntOrNull()?.coerceIn(0, 23) ?: 6
                         val s2 = shift2.trim().toIntOrNull()?.coerceIn(0, 23) ?: 14
                         val s3 = shift3.trim().toIntOrNull()?.coerceIn(0, 23) ?: 22
                         val sched = scheduleList.joinToString(",").ifBlank { "1,1,2,2,3,3,W,W" }
-                        onFinish(goal, sched, s1, s2, s3)
+                        onFinish(
+                            previewGoal,
+                            sched,
+                            s1,
+                            s2,
+                            s3,
+                            weightSlider,
+                            ageSlider.roundToInt(),
+                            isMale,
+                            workIntensity,
+                            hotEnvironment,
+                            caffeineCups
+                        )
                     },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(14.dp)
@@ -1142,6 +790,33 @@ fun DashboardScreen(
             }
         )
     }
+}
+
+fun calculateDailyWaterGoalMl(
+    weightKg: Float,
+    ageYears: Int,
+    isMale: Boolean,
+    workIntensity: Int,
+    hotEnvironment: Boolean,
+    caffeineCups: Int
+): Int {
+    val base = weightKg * if (isMale) 35f else 31f
+    val ageAdjust = when {
+        ageYears < 30 -> 150f
+        ageYears > 55 -> -250f
+        else -> 0f
+    }
+    val workAdjust = when (workIntensity) {
+        0 -> 0f
+        1 -> 350f
+        else -> 700f
+    }
+    val heatAdjust = if (hotEnvironment) 500f else 0f
+    val caffeineAdjust = (caffeineCups - 2).coerceAtLeast(0) * 100f
+
+    val raw = (base + ageAdjust + workAdjust + heatAdjust + caffeineAdjust)
+        .coerceIn(1500f, 5500f)
+    return ((raw / 50f).roundToInt() * 50)
 }
 
 private fun parseDrinkHistory(raw: String?): List<DrinkEntry> {
