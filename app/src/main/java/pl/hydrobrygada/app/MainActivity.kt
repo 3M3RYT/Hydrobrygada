@@ -298,6 +298,79 @@ fun GitHubUpdateCard(
         }
     }
 }
+private enum class AppScreen {
+    Home,
+    Settings
+}
+
+@Composable
+private fun HydroBrygadaApp() {
+    var currentScreen by remember { mutableStateOf(AppScreen.Home) }
+
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (currentScreen) {
+                AppScreen.Home -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "HydroBrygada",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedButton(onClick = { currentScreen = AppScreen.Settings }) {
+                            Text("Ustawienia")
+                        }
+                    }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Pulpit główny", fontWeight = FontWeight.Bold)
+                            Text(
+                                "Tutaj podepniesz swój właściwy ekran roboczy. Aktualizacje są schowane w Ustawieniach.",
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+
+                AppScreen.Settings -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Ustawienia",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedButton(onClick = { currentScreen = AppScreen.Home }) {
+                            Text("Wróć")
+                        }
+                    }
+
+                    GitHubUpdateCard(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -313,21 +386,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "HydroBrygada",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        GitHubUpdateCard()
-                    }
-                }
+                HydroBrygadaApp()
             }
         }
     }
