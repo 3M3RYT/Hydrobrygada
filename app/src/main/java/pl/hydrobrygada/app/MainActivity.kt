@@ -290,3 +290,88 @@ val channel = NotificationChannel("hydro_channel", "Przypomnienia o wodzie", Not
 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 manager.createNotificationChannel(channel)
 }
+fun parseScheduleFromOcr(rawText: String): List<String> {
+    val tokens = rawText.uppercase().split(Regex("[\\s,;|/\\-]+"))
+    val result = mutableListOf<String>()
+    for (token in tokens) {
+        when (token.trim()) {
+            "1", "I", "R", "RANO" -> result.add("1")
+            "2", "II", "P", "POP" -> result.add("2")
+            "3", "III", "N", "NOC" -> result.add("3")
+            "W", "WOLNE", "X", "0", "U" -> result.add("W")
+        }
+    }
+    return result.take(31)
+}
+
+fun getSmartTipForShift(shift: String): String {
+    val hour = LocalTime.now().hour
+    return when (shift) {
+        "3" -> if (hour in 21..23 || hour in 0..5) "Nocka w toku: pij małymi łykami co 60–90 min, unikaj cukru przed snem."
+        else "Po nocce: uzupełnij płyny zaraz po przebudzeniu."
+        "1" -> "I zmiana: wypij szklankę wody po pobudce, zanim sięgniesz po kawę."
+        "2" -> "II zmiana: największą część celu zrealizuj między 12:00 a 20:00."
+        else -> "Dzień wolny: pij regularnie co 2 godziny, aby utrzymać rytm."
+    }
+}
+
+fun scheduleNotifications(context: Context) {
+    val request = PeriodicWorkRequestBuilder<WaterReminderWorker>(90, TimeUnit.MINUTES).build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        "hydro_reminder",
+        ExistingPeriodicWorkPolicy.UPDATE,
+        request
+    )
+}
+
+class WaterReminderWorker(val ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+    override fun doWork(): Result {
+        val prefs = ctx.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE)
+        val schedule = (prefs.getString("schedule", "1,1,2,2,3,3,W,W") ?: "W").split(",")
+        val startDate = LocalDate.parse(prefs.getString("start_date", LocalDate.now().toString()))
+        val days = java.time.temporal.ChronoUnit.DAYS.between(startDate, LocalDate.now()).toInt().coerceAtLeast(0)
+        val todayShift = schedule[days % schedule.size]
+        val hour = LocalTime.now().hour
+
+        val isSleeping = when (todayShift) {
+            "3" -> hour in 7..14
+            "1" -> hour in 22..23 || hour in 0..4
+            else -> hour in 0..7
+        }
+        if (isSleeping) return Result.success()
+
+        val addIntent = Intent(ctx, WaterActionReceiver::class.java).apply { action = "ADD_250" }
+        val pendingAdd = PendingIntent.getBroadcast(ctx, 0, addIntent, PendingIntent.FLAG_IMMUTABLE)
+
+        val notification = NotificationCompat.Builder(ctx, "hydro_channel")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Czas na wodę! (Zmiana: $todayShift)")
+            .setContentText("Wypij szklankę wody, aby utrzymać formę na zmianie.")
+            .addAction(android.R.drawable.ic_input_add, "Wypiłem +250 ml", pendingAdd)
+            .setAutoCancel(true)
+            .build()
+
+        val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(101, notification)
+        return Result.success()
+    }
+}
+
+class WaterActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == "ADD_250") {
+            val prefs = context.getSharedPreferences("hydro_prefs", Context.MODE_PRIVATE)
+            val current = prefs.getInt("current_water", 0)
+            prefs.edit().putInt("current_water", current + 250).apply()
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.cancel(101)
+            Toast.makeText(context, "Dodano +250 ml wody!", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+fun createNotificationChannel(context: Context) {
+    val channel = NotificationChannel("hydro_channel", "Przypomnienia o wodzie", NotificationManager.IMPORTANCE_DEFAULT)
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    manager.createNotificationChannel(channel)
+}
